@@ -20,16 +20,24 @@ import { getTerrainHeight, TERRAIN_SIZE, THEATER_CONFIGS } from '../game/terrain
 import {
   createContactShadowTexture,
   createGroundTexture,
+  createLeatherTexture,
+  createMetalTexture,
   createRoadTexture,
   createRoofTexture,
+  createSkinTexture,
   createSmokeTexture,
   createStoneTexture,
+  createTrousersTexture,
+  createUniformTexture,
+  createWoodTexture,
 } from '../game/textures';
 import {
   BattleState,
   BattleUnit,
   FACTION_PALETTES,
   FactionId,
+  QUALITY_PRESETS,
+  QualityLevel,
   SimEvent,
   TheaterId,
   UNIT_STATS,
@@ -44,6 +52,7 @@ interface BattleCanvasProps {
   onHudSync: (snapshot: BattleHudSync) => void;
   onUnitSelect: (unitId: string | null) => void;
   onPhaseChange: () => void;
+  quality?: QualityLevel;
 }
 
 export interface BattleHudSync {
@@ -194,6 +203,7 @@ export function BattleCanvas({
   onHudSync,
   onUnitSelect,
   onPhaseChange,
+  quality = 'medium',
 }: BattleCanvasProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const bannerLayerRef = useRef<HTMLDivElement | null>(null);
@@ -204,8 +214,9 @@ export function BattleCanvas({
     onHudSync,
     onUnitSelect,
     onPhaseChange,
+    quality,
   });
-  propsRef.current = { isTitleTour, orderMode, onHudSync, onUnitSelect, onPhaseChange };
+  propsRef.current = { isTitleTour, orderMode, onHudSync, onUnitSelect, onPhaseChange, quality };
 
   const cameraPresetRef = useRef<{ id: number; kind: 'overview' | 'closeup' | 'reset' } | null>(null);
   useEffect(() => {
@@ -260,6 +271,9 @@ export function BattleCanvas({
       480,
     );
 
+    // Quality preset configuration
+    const q = QUALITY_PRESETS[quality];
+
     // Balanced warm/cool lighting rig (1 shadow caster)
     const hemiLight = new THREE.HemisphereLight(cfg.hemiSky, cfg.hemiGround, 0.92);
     scene.add(hemiLight);
@@ -267,14 +281,14 @@ export function BattleCanvas({
     const sunLight = new THREE.DirectionalLight(cfg.sunColor, cfg.sunIntensity);
     sunLight.position.set(cfg.sunPos[0], cfg.sunPos[1], cfg.sunPos[2]);
     sunLight.castShadow = !isSoftwareGl;
-    sunLight.shadow.mapSize.width = 1024;
-    sunLight.shadow.mapSize.height = 1024;
+    sunLight.shadow.mapSize.width = q.shadowMapSize;
+    sunLight.shadow.mapSize.height = q.shadowMapSize;
     sunLight.shadow.camera.near = 10;
     sunLight.shadow.camera.far = 210;
-    sunLight.shadow.camera.left = -78;
-    sunLight.shadow.camera.right = 78;
-    sunLight.shadow.camera.top = 78;
-    sunLight.shadow.camera.bottom = -78;
+    sunLight.shadow.camera.left = -150;
+    sunLight.shadow.camera.right = 150;
+    sunLight.shadow.camera.top = 150;
+    sunLight.shadow.camera.bottom = -150;
     sunLight.shadow.bias = -0.0005;
     sunLight.shadow.normalBias = 0.025;
     scene.add(sunLight);
@@ -521,16 +535,29 @@ export function BattleCanvas({
       }
     }
 
-    // --- INSTANCED NAPOLEONIC SOLDIER PARTS (Multi-part crisp silhouettes!) ---
-    const legGeo = new THREE.BoxGeometry(0.26, 0.72, 0.19);
-    const torsoGeo = new THREE.BoxGeometry(0.44, 0.6, 0.28);
-    // Slim buff cross-belt strap so faction coats (French blue, British scarlet!) read unmistakably from front AND back
+    // --- QUALITY-BASED GEOMETRY DETAIL ---
+    const infSeg = q.infantrySegments;
+    const sphSeg = q.sphereSegments;
+    const cylSeg = q.cylinderSegments;
+    const enableTex = q.enableTextures;
+
+    // --- INSTANCED NAPOLEONIC SOLDIER PARTS (Quality-enhanced!) ---
+    // Use capsule geometry for legs (more realistic limb shape)
+    const legGeo = new THREE.CapsuleGeometry(0.12, 0.5, infSeg, cylSeg);
+    // Torso with tapered shape (wider shoulders, narrower waist)
+    const torsoGeo = new THREE.CapsuleGeometry(0.22, 0.35, infSeg, cylSeg);
+    // Cross-belt strap
     const beltGeo = new THREE.BoxGeometry(0.11, 0.56, 0.31);
-    const headGeo = new THREE.SphereGeometry(0.145, 7, 6);
-    const shakoGeo = new THREE.CylinderGeometry(0.16, 0.145, 0.35, 8);
-    const plumeGeo = new THREE.CylinderGeometry(0.036, 0.03, 0.22, 6);
-    const musketGeo = new THREE.BoxGeometry(0.055, 1.38, 0.055);
-    const bayonetGeo = new THREE.ConeGeometry(0.028, 0.38, 4);
+    // Head with better detail
+    const headGeo = new THREE.SphereGeometry(0.15, sphSeg, sphSeg);
+    // Shako with proper cylinder detail
+    const shakoGeo = new THREE.CylinderGeometry(0.16, 0.15, 0.38, cylSeg);
+    const plumeGeo = new THREE.CylinderGeometry(0.04, 0.032, 0.24, cylSeg);
+    // Musket with octagonal barrel for medium+ quality
+    const musketGeo = infSeg >= 8
+      ? new THREE.CylinderGeometry(0.028, 0.032, 1.4, 8)
+      : new THREE.BoxGeometry(0.055, 1.38, 0.055);
+    const bayonetGeo = new THREE.ConeGeometry(0.028, 0.4, Math.max(4, infSeg));
 
     const makeInst = (geo: THREE.BufferGeometry, mat: THREE.Material, count: number, castShadow = true) => {
       const mesh = new THREE.InstancedMesh(geo, mat, count);
@@ -542,33 +569,175 @@ export function BattleCanvas({
       return mesh;
     };
 
-    const infLegs = makeInst(legGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88 }), MAX_INF);
-    const infTorso = makeInst(torsoGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 }), MAX_INF);
-    const infBelt = makeInst(beltGeo, new THREE.MeshStandardMaterial({ color: 0xeee9dd, roughness: 0.86 }), MAX_INF, false);
-    const infHead = makeInst(headGeo, new THREE.MeshStandardMaterial({ color: 0xdcb08e, roughness: 0.78 }), MAX_INF, false);
-    const infShako = makeInst(shakoGeo, new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.72 }), MAX_INF);
-    const infPlume = makeInst(plumeGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65 }), MAX_INF, false);
-    const infMusket = makeInst(musketGeo, new THREE.MeshStandardMaterial({ color: 0x5c3f24, roughness: 0.75 }), MAX_INF, false);
-    const infBayonet = makeInst(bayonetGeo, new THREE.MeshStandardMaterial({ color: 0xd0d6de, roughness: 0.24, metalness: 0.9 }), MAX_INF, false);
+    // Create procedural textures for epic quality
+    const uniformTexMap = new Map<number, THREE.CanvasTexture>();
+    const trouserTexMap = new Map<number, THREE.CanvasTexture>();
+    const getUniformTex = (coatColor: number) => {
+      if (!enableTex) return null;
+      if (!uniformTexMap.has(coatColor)) {
+        uniformTexMap.set(coatColor, createUniformTexture(coatColor, enableTex));
+      }
+      return uniformTexMap.get(coatColor)!;
+    };
+    const getTrouserTex = (trouserColor: number) => {
+      if (!enableTex) return null;
+      if (!trouserTexMap.has(trouserColor)) {
+        trouserTexMap.set(trouserColor, createTrousersTexture(trouserColor, enableTex));
+      }
+      return trouserTexMap.get(trouserColor)!;
+    };
 
-    // --- INSTANCED CAVALRY & GENERAL PARTS ---
-    const horseBodyGeo = new THREE.BoxGeometry(0.56, 0.62, 1.55);
-    const horseNeckGeo = new THREE.BoxGeometry(0.32, 0.72, 0.42);
-    const horseHeadGeo = new THREE.BoxGeometry(0.28, 0.34, 0.56);
-    const horseLegsGeo = new THREE.BoxGeometry(0.42, 0.76, 1.15);
-    const riderTorsoGeo = new THREE.BoxGeometry(0.44, 0.62, 0.32);
-    const cuirassGeo = new THREE.BoxGeometry(0.47, 0.42, 0.36);
-    const helmetGeo = new THREE.SphereGeometry(0.18, 8, 6);
-    const saberGeo = new THREE.BoxGeometry(0.05, 0.95, 0.08);
+    // Shared materials with procedural textures for epic
+    const skinTex = enableTex ? createSkinTexture(enableTex) : null;
+    const leatherTex = enableTex ? createLeatherTexture(enableTex) : null;
+    const steelTex = enableTex ? createMetalTexture('steel', enableTex) : null;
+    const brassTex = enableTex ? createMetalTexture('brass', enableTex) : null;
+    const woodTex = enableTex ? createWoodTexture(enableTex) : null;
 
-    const cavBody = makeInst(horseBodyGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68 }), MAX_CAV);
-    const cavNeck = makeInst(horseNeckGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68 }), MAX_CAV, false);
-    const cavHead = makeInst(horseHeadGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68 }), MAX_CAV, false);
-    const cavLegs = makeInst(horseLegsGeo, new THREE.MeshStandardMaterial({ color: 0x2b221a, roughness: 0.85 }), MAX_CAV, false);
-    const cavTorso = makeInst(riderTorsoGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 }), MAX_CAV);
-    const cavCuirass = makeInst(cuirassGeo, new THREE.MeshStandardMaterial({ color: 0xc9d0d9, roughness: 0.24, metalness: 0.92 }), MAX_CAV, false);
-    const cavHelmet = makeInst(helmetGeo, new THREE.MeshStandardMaterial({ color: 0xd4aa4b, roughness: 0.26, metalness: 0.88 }), MAX_CAV, false);
-    const cavSaber = makeInst(saberGeo, new THREE.MeshStandardMaterial({ color: 0xd9e0e6, roughness: 0.2, metalness: 0.94 }), MAX_CAV, false);
+    // Infantry materials - use white base color for per-instance coloring
+    const infLegsMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.85,
+      map: enableTex ? null : undefined, // Will use instance colors
+    });
+    const infTorsoMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.7,
+    });
+    const infBeltMat = new THREE.MeshStandardMaterial({ color: 0xeee9dd, roughness: 0.82 });
+    const infHeadMat = new THREE.MeshStandardMaterial({
+      color: enableTex ? 0xf5d5b5 : 0xdcb08e,
+      roughness: 0.75,
+      map: skinTex,
+    });
+    const infShakoMat = new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.68, metalness: 0.1 });
+    const infPlumeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
+    const infMusketMat = new THREE.MeshStandardMaterial({
+      color: 0x5c3f24,
+      roughness: 0.72,
+      map: woodTex,
+    });
+    const infBayonetMat = new THREE.MeshStandardMaterial({
+      color: 0xd0d6de,
+      roughness: 0.2,
+      metalness: 0.92,
+      map: steelTex,
+    });
+
+    const infLegs = makeInst(legGeo, infLegsMat, MAX_INF);
+    const infTorso = makeInst(torsoGeo, infTorsoMat, MAX_INF);
+    const infBelt = makeInst(beltGeo, infBeltMat, MAX_INF, false);
+    const infHead = makeInst(headGeo, infHeadMat, MAX_INF, false);
+    const infShako = makeInst(shakoGeo, infShakoMat, MAX_INF);
+    const infPlume = makeInst(plumeGeo, infPlumeMat, MAX_INF, false);
+    const infMusket = makeInst(musketGeo, infMusketMat, MAX_INF, false);
+    const infBayonet = makeInst(bayonetGeo, infBayonetMat, MAX_INF, false);
+
+    // --- INSTANCED CAVALRY & GENERAL PARTS (Enhanced!) ---
+    // Horse body with capsule shape for better anatomy
+    const horseBodyGeo = new THREE.CapsuleGeometry(0.32, 1.2, infSeg, cylSeg);
+    const horseNeckGeo = new THREE.CapsuleGeometry(0.18, 0.5, infSeg, cylSeg);
+    const horseHeadGeo = new THREE.CapsuleGeometry(0.15, 0.35, infSeg, cylSeg);
+    const horseLegsGeo = new THREE.CapsuleGeometry(0.1, 0.6, infSeg, cylSeg);
+    // Rider with better proportions
+    const riderTorsoGeo = new THREE.CapsuleGeometry(0.24, 0.4, infSeg, cylSeg);
+    const cuirassGeo = new THREE.BoxGeometry(0.48, 0.44, 0.38);
+    const helmetGeo = new THREE.SphereGeometry(0.19, sphSeg, sphSeg);
+    const saberGeo = new THREE.BoxGeometry(0.05, 0.98, 0.08);
+
+    const cavBodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65 });
+    const cavNeckMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65 });
+    const cavHeadMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65 });
+    const cavLegsMat = new THREE.MeshStandardMaterial({ color: 0x2b221a, roughness: 0.82 });
+    const cavTorsoMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
+    const cavCuirassMat = new THREE.MeshStandardMaterial({
+      color: 0xc9d0d9,
+      roughness: 0.22,
+      metalness: 0.94,
+      map: steelTex,
+    });
+    const cavHelmetMat = new THREE.MeshStandardMaterial({
+      color: 0xd4aa4b,
+      roughness: 0.24,
+      metalness: 0.9,
+      map: brassTex,
+    });
+    const cavSaberMat = new THREE.MeshStandardMaterial({
+      color: 0xd9e0e6,
+      roughness: 0.18,
+      metalness: 0.95,
+      map: steelTex,
+    });
+
+    const cavBody = makeInst(horseBodyGeo, cavBodyMat, MAX_CAV);
+    const cavNeck = makeInst(horseNeckGeo, cavNeckMat, MAX_CAV, false);
+    const cavHead = makeInst(horseHeadGeo, cavHeadMat, MAX_CAV, false);
+    const cavLegs = makeInst(horseLegsGeo, cavLegsMat, MAX_CAV, false);
+    const cavTorso = makeInst(riderTorsoGeo, cavTorsoMat, MAX_CAV);
+    const cavCuirass = makeInst(cuirassGeo, cavCuirassMat, MAX_CAV, false);
+    const cavHelmet = makeInst(helmetGeo, cavHelmetMat, MAX_CAV, false);
+    const cavSaber = makeInst(saberGeo, cavSaberMat, MAX_CAV, false);
+
+    // --- OFFICER / GENERAL PER INFANTRY UNIT (Enhanced!) ---
+    const MAX_OFFICERS = 20;
+    const offLegsMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
+    const offTorsoMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 });
+    const offBeltMat = new THREE.MeshStandardMaterial({
+      color: 0xd9b45a,
+      roughness: 0.45,
+      metalness: 0.45,
+      map: brassTex,
+    });
+    const offHeadMat = new THREE.MeshStandardMaterial({
+      color: enableTex ? 0xf5d5b5 : 0xdcb08e,
+      roughness: 0.72,
+      map: skinTex,
+    });
+    // Bicorne hat with better shape
+    const bicorneGeo = new THREE.BoxGeometry(0.4, 0.17, 0.3);
+    const offHatMat = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.58 });
+    // Gold cockade with higher detail
+    const cockadeGeo = new THREE.SphereGeometry(0.048, sphSeg, sphSeg);
+    const offCockadeMat = new THREE.MeshStandardMaterial({
+      color: 0xf0d060,
+      roughness: 0.38,
+      metalness: 0.65,
+      map: brassTex,
+    });
+    // Officer sword with better proportions
+    const swordGeo = new THREE.BoxGeometry(0.042, 0.85, 0.062);
+    const offSwordMat = new THREE.MeshStandardMaterial({
+      color: 0xe0e6ee,
+      roughness: 0.12,
+      metalness: 0.96,
+      map: steelTex,
+    });
+    // Sword guard with gold detail
+    const guardGeo = new THREE.BoxGeometry(0.125, 0.032, 0.062);
+    const offSwordGuardMat = new THREE.MeshStandardMaterial({
+      color: 0xd4aa4b,
+      roughness: 0.28,
+      metalness: 0.82,
+      map: brassTex,
+    });
+    // Epaulettes with better shape
+    const epauletteGeo = new THREE.BoxGeometry(0.54, 0.065, 0.15);
+    const offEpaulettesMat = new THREE.MeshStandardMaterial({
+      color: 0xe8c44a,
+      roughness: 0.42,
+      metalness: 0.58,
+      map: brassTex,
+    });
+
+    const offLegs = makeInst(legGeo, offLegsMat, MAX_OFFICERS);
+    const offTorso = makeInst(torsoGeo, offTorsoMat, MAX_OFFICERS);
+    const offBelt = makeInst(beltGeo, offBeltMat, MAX_OFFICERS, false);
+    const offHead = makeInst(headGeo, offHeadMat, MAX_OFFICERS, false);
+    const offHat = makeInst(bicorneGeo, offHatMat, MAX_OFFICERS);
+    const offCockade = makeInst(cockadeGeo, offCockadeMat, MAX_OFFICERS, false);
+    const offSword = makeInst(swordGeo, offSwordMat, MAX_OFFICERS, false);
+    const offSwordGuard = makeInst(guardGeo, offSwordGuardMat, MAX_OFFICERS, false);
+    const offEpaulettes = makeInst(epauletteGeo, offEpaulettesMat, MAX_OFFICERS, false);
 
     // Per-unit visual props (flags, cannons, footprint boxes, order arrows, contact shadows)
     interface UnitVisual {
@@ -977,8 +1146,8 @@ export function BattleCanvas({
         const cosY = Math.cos(camState.yaw);
         camState.desiredTargetX -= (dx * cosY - dy * sinY) * panScale;
         camState.desiredTargetZ -= (dx * sinY + dy * cosY) * panScale;
-        camState.desiredTargetX = Math.max(-58, Math.min(58, camState.desiredTargetX));
-        camState.desiredTargetZ = Math.max(-58, Math.min(58, camState.desiredTargetZ));
+        camState.desiredTargetX = Math.max(-140, Math.min(140, camState.desiredTargetX));
+        camState.desiredTargetZ = Math.max(-140, Math.min(140, camState.desiredTargetZ));
       }
       lastPtrX = e.clientX;
       lastPtrY = e.clientY;
@@ -1052,7 +1221,7 @@ export function BattleCanvas({
     const onWheel = (e: WheelEvent) => {
       if (propsRef.current.isTitleTour) return;
       e.preventDefault();
-      camState.desiredDistance = Math.max(20, Math.min(108, camState.desiredDistance + e.deltaY * 0.045));
+      camState.desiredDistance = Math.max(25, Math.min(180, camState.desiredDistance + e.deltaY * 0.06));
     };
 
     const onResize = () => {
@@ -1088,6 +1257,7 @@ export function BattleCanvas({
       const st = battleRef.current;
       let infIdx = 0;
       let cavIdx = 0;
+      let offIdx = 0;
       const viewW = container.clientWidth || window.innerWidth;
       const viewH = container.clientHeight || window.innerHeight;
 
@@ -1232,15 +1402,70 @@ export function BattleCanvas({
           }
         } else {
           const isGuard = u.type === 'guard';
+          const isInfantryType = u.type === 'line' || u.type === 'guard' || u.type === 'skirmisher';
+
+          // NAPOLEONIC VOLLEY FIRE TACTICS
+          // - Front rank kneels/crouches
+          // - Back rank stands and fires
+          // - All soldiers fire together on command
+          // - All reload together
+          const isFiring = u.volleyAnim > 0.1;
+          const isReloading = u.isReloading;
+          const isKneeling = !movingSpeed && !isFiring && !isReloading && u.formation !== 'square';
+
           for (let i = 0; i < slots.length && infIdx < MAX_INF; i++) {
             const s = slots[i];
             const wx = u.x + s.lx * cosF + s.lz * sinF;
             const wz = u.z - s.lx * sinF + s.lz * cosF;
             const wy = getTerrainHeight(theater, wx, wz);
-            const bob = movingSpeed > 0.3 ? Math.abs(Math.sin(elapsed * 8.5 + i * 0.9)) * 0.09 : 0;
             const coatHex = u.flashTimer > 0 ? 0xffffff : palette.coat;
-            const aiming = u.volleyAnim > 0.1 || (u.formation === 'square');
-            setInfantryInstance(infIdx++, wx, wy + bob, wz, u.facing + s.angleOffset, coatHex, palette.trouser, palette.plume, movingSpeed > 0.3 ? Math.sin(elapsed * 8.5 + i) * 0.12 : 0, aiming, isGuard, u.status === 'routing');
+
+            // Determine rank based on Z position (front = higher Z in local space)
+            // Front rank: soldiers with lz > 0 (closer to enemy)
+            const isFrontRank = s.lz > 0;
+
+            // Marching bob
+            const marchBob = movingSpeed > 0.3 ? Math.abs(Math.sin(elapsed * 8.5 + i * 0.9)) * 0.09 : 0;
+
+            // Front rank crouches when not firing
+            let yOffset = marchBob;
+            let lean = 0;
+            let aiming = false;
+
+            if (isFrontRank && isKneeling && u.formation === 'line') {
+              // Front rank kneels - crouch down
+              yOffset = -0.25;
+              lean = 0.15; // Slight forward lean when kneeling
+            } else if (isFiring && !isFrontRank) {
+              // Back rank fires - stand tall and aim
+              aiming = true;
+              lean = 0;
+            } else if (isReloading) {
+              // All reload together - upright stance
+              aiming = false;
+              lean = 0;
+            } else if (u.formation === 'square') {
+              // Squares: everyone stands and aims (360° defense)
+              aiming = true;
+              lean = 0;
+            } else if (movingSpeed > 0.3) {
+              // Marching - slight lean forward
+              lean = Math.sin(elapsed * 8.5 + i) * 0.08;
+            }
+
+            setInfantryInstance(infIdx++, wx, wy + yOffset, wz, u.facing + s.angleOffset, coatHex, palette.trouser, palette.plume, lean, aiming, isGuard, u.status === 'routing');
+          }
+
+          // --- OFFICER at the front of the unit leading it ---
+          if (isInfantryType && offIdx < MAX_OFFICERS && u.status !== 'routing' && !propsRef.current.isTitleTour) {
+            // Position officer 1.2 units in front of the formation center (in facing direction)
+            const officerForwardOffset = dims.depth * 0.5 + 1.4;
+            const offX = u.x + sinF * officerForwardOffset;
+            const offZ = u.z + cosF * officerForwardOffset;
+            const offY = getTerrainHeight(theater, offX, offZ);
+            const offBob = movingSpeed > 0.3 ? Math.abs(Math.sin(elapsed * 7 + 0.5)) * 0.06 : 0;
+            const offCoatHex = u.flashTimer > 0 ? 0xffffff : palette.coat;
+            setOfficerInstance(offIdx++, offX, offY + offBob, offZ, u.facing, offCoatHex, palette.trouser, movingSpeed > 0.3 ? Math.sin(elapsed * 7) * 0.1 : 0, u.unitPush > 0.6, false);
           }
         }
 
@@ -1301,6 +1526,16 @@ export function BattleCanvas({
       cavHelmet.count = cavIdx;
       cavSaber.count = cavIdx;
 
+      offLegs.count = offIdx;
+      offTorso.count = offIdx;
+      offBelt.count = offIdx;
+      offHead.count = offIdx;
+      offHat.count = offIdx;
+      offCockade.count = offIdx;
+      offSword.count = offIdx;
+      offSwordGuard.count = offIdx;
+      offEpaulettes.count = offIdx;
+
       const flagMat = (m: THREE.InstancedMesh) => {
         m.instanceMatrix.needsUpdate = true;
         if (m.instanceColor) m.instanceColor.needsUpdate = true;
@@ -1309,6 +1544,9 @@ export function BattleCanvas({
       flagMat(infShako); flagMat(infPlume); flagMat(infMusket); flagMat(infBayonet);
       flagMat(cavBody); flagMat(cavNeck); flagMat(cavHead); flagMat(cavLegs);
       flagMat(cavTorso); flagMat(cavCuirass); flagMat(cavHelmet); flagMat(cavSaber);
+      flagMat(offLegs); flagMat(offTorso); flagMat(offBelt); flagMat(offHead);
+      flagMat(offHat); flagMat(offCockade); flagMat(offSword); flagMat(offSwordGuard);
+      flagMat(offEpaulettes);
 
       // Process smoke pool
       for (const p of smokePool) {
@@ -1497,6 +1735,84 @@ export function BattleCanvas({
       cavSaber.setMatrixAt(idx, _dummy.matrix);
     };
 
+    const setOfficerInstance = (
+      idx: number,
+      x: number,
+      y: number,
+      z: number,
+      facing: number,
+      coatHex: number,
+      trouserHex: number,
+      lean: number,
+      swordRaised: boolean,
+      routing: boolean,
+    ) => {
+      const sinF = Math.sin(facing);
+      const cosF = Math.cos(facing);
+
+      // Legs (slightly taller stance)
+      _dummy.rotation.set(lean, facing, 0);
+      _dummy.scale.set(1, 1.04, 1);
+      _dummy.position.set(x, y + 0.38, z);
+      _dummy.updateMatrix();
+      offLegs.setMatrixAt(idx, _dummy.matrix);
+      offLegs.setColorAt(idx, _color.setHex(trouserHex));
+
+      // Torso (slightly broader)
+      _dummy.scale.set(1.08, 1.04, 1.06);
+      _dummy.position.set(x, y + 1.0, z);
+      _dummy.updateMatrix();
+      offTorso.setMatrixAt(idx, _dummy.matrix);
+      offTorso.setColorAt(idx, _color.setHex(coatHex));
+
+      // Gold belt/sash
+      _dummy.scale.set(1, 1, 1);
+      _dummy.position.set(x, y + 1.02, z);
+      _dummy.rotation.set(lean, facing, 0.58);
+      _dummy.updateMatrix();
+      offBelt.setMatrixAt(idx, _dummy.matrix);
+      _dummy.rotation.set(lean, facing, 0);
+
+      // Head
+      _dummy.position.set(x, y + 1.42, z);
+      _dummy.updateMatrix();
+      offHead.setMatrixAt(idx, _dummy.matrix);
+
+      // Bicorne hat (wider, flat, Napoleonic officer style)
+      _dummy.position.set(x, y + 1.64, z);
+      _dummy.rotation.set(0, facing, 0);
+      _dummy.updateMatrix();
+      offHat.setMatrixAt(idx, _dummy.matrix);
+
+      // Gold cockade on front of hat
+      _dummy.position.set(x + sinF * 0.16, y + 1.66, z + cosF * 0.16);
+      _dummy.updateMatrix();
+      offCockade.setMatrixAt(idx, _dummy.matrix);
+
+      // Gold epaulettes on shoulders
+      _dummy.position.set(x, y + 1.3, z);
+      _dummy.rotation.set(0, facing, 0);
+      _dummy.updateMatrix();
+      offEpaulettes.setMatrixAt(idx, _dummy.matrix);
+
+      // Officer's sword — raised when pushing forward, lowered otherwise
+      const swordAngle = swordRaised ? -0.6 : (routing ? 0.8 : 0.15);
+      const swordX = x + cosF * 0.28 + sinF * (swordRaised ? 0.35 : 0.08);
+      const swordZ = z - sinF * 0.28 + cosF * (swordRaised ? 0.35 : 0.08);
+      const swordY = y + (swordRaised ? 1.45 : 1.08);
+      _dummy.position.set(swordX, swordY, swordZ);
+      _dummy.rotation.set(swordAngle, facing, 0);
+      _dummy.scale.set(1, 1, 1);
+      _dummy.updateMatrix();
+      offSword.setMatrixAt(idx, _dummy.matrix);
+
+      // Sword guard (gold crosspiece at hilt)
+      _dummy.position.set(swordX - sinF * 0.02, swordY - (swordRaised ? 0.32 : 0.28), swordZ - cosF * 0.02);
+      _dummy.rotation.set(swordAngle, facing, 0);
+      _dummy.updateMatrix();
+      offSwordGuard.setMatrixAt(idx, _dummy.matrix);
+    };
+
     // Main loop (GPU = rAF, Software WebGL = afterDraw fenceSync + 80ms pause!)
     const tick = () => {
       if (disposed) return;
@@ -1569,8 +1885,8 @@ export function BattleCanvas({
         if (keys.has('KeyQ')) camState.desiredYaw += 1.4 * dt;
         if (keys.has('KeyE')) camState.desiredYaw -= 1.4 * dt;
 
-        camState.desiredTargetX = Math.max(-58, Math.min(58, camState.desiredTargetX));
-        camState.desiredTargetZ = Math.max(-58, Math.min(58, camState.desiredTargetZ));
+        camState.desiredTargetX = Math.max(-140, Math.min(140, camState.desiredTargetX));
+        camState.desiredTargetZ = Math.max(-140, Math.min(140, camState.desiredTargetZ));
 
         camState.targetX = THREE.MathUtils.damp(camState.targetX, camState.desiredTargetX, 9, dt);
         camState.targetZ = THREE.MathUtils.damp(camState.targetZ, camState.desiredTargetZ, 9, dt);
@@ -1619,6 +1935,8 @@ export function BattleCanvas({
           } else if (ev.kind === 'impact' && ev.heavy) {
             spawnSmoke(ev.x, ev.y, ev.z, 3, true);
             soundEngine.playCannonImpact();
+          } else if (ev.kind === 'reload') {
+            soundEngine.playReload();
           }
         }
 

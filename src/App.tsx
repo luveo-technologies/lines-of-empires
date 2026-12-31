@@ -11,6 +11,7 @@ import { CampaignHud } from './components/CampaignHud';
 import { InfantryViewer } from './components/InfantryViewer';
 import { OutcomeModal, PauseModal } from './components/OutcomeModal';
 import { TitleOverlay } from './components/TitleOverlay';
+import { GlobalAudioToggle } from './components/GlobalAudioToggle';
 import { soundEngine } from './game/audio';
 import {
   buildBattleSummary,
@@ -35,6 +36,7 @@ import {
   BattleSummary,
   CampaignState,
   FormationType,
+  QualityLevel,
   TheaterId,
   UnitType,
 } from './game/types';
@@ -78,10 +80,11 @@ export default function App() {
   );
 
   const [theater, setTheater] = useState<TheaterId>('waterloo');
+  const [quality, setQuality] = useState<QualityLevel>('medium');
   const [screen, setScreen] = useState<AppScreen>(autostart.current ? 'battle' : 'title');
   const [orderMode, setOrderMode] = useState<'smart' | 'move' | 'attack'>('smart');
   const [dockCollapsed, setDockCollapsed] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(true);
   const [paused, setPaused] = useState(false);
   const [summary, setSummary] = useState<BattleSummary | null>(null);
   const [battleKey, setBattleKey] = useState(0);
@@ -366,6 +369,7 @@ export default function App() {
 
   return (
     <main className="relative h-full w-full overflow-hidden bg-[#1c2026]">
+      <GlobalAudioToggle muted={muted} onToggleMute={handleToggleMute} />
       {screen === 'infantry' ? (
         <InfantryViewer
           initialFaction="france"
@@ -399,7 +403,7 @@ export default function App() {
       ) : (
         <>
           <BattleCanvas
-            key={`${theater}-${battleKey}`}
+            key={`${theater}-${battleKey}-${quality}`}
             battleRef={battleRef}
             isTitleTour={screen === 'title'}
             theater={theater}
@@ -408,12 +412,15 @@ export default function App() {
             onHudSync={setHud}
             onUnitSelect={handleSelectUnit}
             onPhaseChange={handlePhaseChange}
+            quality={quality}
           />
 
           {screen === 'title' ? (
             <TitleOverlay
               theater={theater}
               hasSavedCampaign={savedCampaign !== null}
+              quality={quality}
+              onQualityChange={setQuality}
               onSelectTheater={handleSelectTheater}
               onQuickBattle={() => startQuickBattle(theater)}
               onStartCampaign={startNewCampaign}

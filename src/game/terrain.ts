@@ -1,7 +1,7 @@
 import type { CoverZone, TheaterConfig, TheaterId } from './types';
 
-export const PLAYFIELD_HALF = 76;
-export const TERRAIN_SIZE = 320;
+export const PLAYFIELD_HALF = 150;
+export const TERRAIN_SIZE = 600;
 
 export const THEATER_CONFIGS: Record<TheaterId, TheaterConfig> = {
   waterloo: {
