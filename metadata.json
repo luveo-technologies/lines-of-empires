@@ -1,0 +1,6 @@
+{
+  "name": "Lines of Empire",
+  "description": "3D Napoleonic tactical battle and campaign wargame combining line infantry formations, artillery, cavalry, and simultaneous turn orders.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
