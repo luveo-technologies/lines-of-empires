@@ -125,6 +125,13 @@ export function createBattleUnit(
 ): BattleUnit {
   const stats = UNIT_STATS[type];
   const formation: FormationType = type === 'skirmisher' ? 'skirmish' : 'line';
+  // Generate per-soldier stagger offsets for realistic staggered fire/reload
+  const visualCount = stats.visualCount;
+  const soldierOffsets: number[] = [];
+  for (let i = 0; i < visualCount; i++) {
+    // Distribute soldiers across the reload cycle with some clustering for realism
+    soldierOffsets.push(Math.random());
+  }
   return {
     id,
     name,
@@ -161,6 +168,10 @@ export function createBattleUnit(
       holdFire: false,
       targetFormation: formation,
     },
+    soldierOffsets,
+    reloadProgress: 0,
+    isReloading: false,
+    unitPush: 0,
   };
 }
 
@@ -260,10 +271,10 @@ export function createBattleState(
     };
 
     // Place infantry in an authentic battle line across the ridge
-    const lineSpacing = 15.8;
+    const lineSpacing = 28;
     frontTypes.forEach((t, i) => {
       const offsetX = (i - (frontTypes.length - 1) / 2) * lineSpacing;
-      const baseZ = t === 'skirmisher' ? 21 * zSign : 28 * zSign;
+      const baseZ = t === 'skirmisher' ? 110 * zSign : 130 * zSign;
       units.push(createBattleUnit(`${side}_f_${i}`, nextName(t), side, faction, t, offsetX, baseZ, facing));
     });
 
@@ -271,22 +282,22 @@ export function createBattleState(
     cavTypes.forEach((t, i) => {
       const flank = i % 2 === 0 ? 1 : -1;
       const tier = Math.floor(i / 2);
-      const cx = flank * (34 + tier * 10);
-      const cz = (29 + tier * 6) * zSign;
+      const cx = flank * (60 + tier * 18);
+      const cz = (125 + tier * 12) * zSign;
       units.push(createBattleUnit(`${side}_c_${i}`, nextName(t), side, faction, t, cx, cz, facing));
     });
 
     // Place artillery on elevated rear center
     artyTypes.forEach((t, i) => {
-      const ax = (i - (artyTypes.length - 1) / 2) * 14;
-      const az = 39 * zSign;
+      const ax = (i - (artyTypes.length - 1) / 2) * 24;
+      const az = 150 * zSign;
       units.push(createBattleUnit(`${side}_a_${i}`, nextName(t), side, faction, t, ax, az, facing));
     });
 
     // Place general behind the center line
     genTypes.forEach((t, i) => {
-      const gx = -12 + i * 24;
-      const gz = 38 * zSign;
+      const gx = -22 + i * 44;
+      const gz = 145 * zSign;
       units.push(createBattleUnit(`${side}_g_${i}`, nextName(t), side, faction, t, gx, gz, facing));
     });
   };
@@ -819,8 +830,39 @@ export function stepBattle(state: BattleState, rawDt: number, events: SimEvent[]
     }
     u.status = getMoraleStatus(u.morale, u.strength, u.status);
 
-    // Reload timer
+    // Reload timer — unit-level reload with staggered soldier progress
+    const prevReloadTimer = u.reloadTimer;
     u.reloadTimer = Math.max(0, u.reloadTimer - dt);
+
+    // Track reload progress for staggered visual (0..1 within reload cycle)
+    if (stats.reloadTime > 0) {
+      if (prevReloadTimer > 0 && u.reloadTimer <= 0) {
+        // Reload just completed — trigger reload sound event and ready state
+        u.isReloading = false;
+        u.reloadProgress = 1;
+        events.push({
+          kind: 'reload',
+          x: u.x,
+          y: getTerrainHeight(state.theater, u.x, u.z) + 1.2,
+          z: u.z,
+          side: u.side,
+        });
+      } else if (u.reloadTimer > 0) {
+        // Currently reloading — progress = 1 - (remaining / total)
+        u.isReloading = true;
+        u.reloadProgress = 1 - (u.reloadTimer / stats.reloadTime);
+      } else {
+        u.isReloading = false;
+        u.reloadProgress = 1;
+      }
+    }
+
+    // Unit-level push: units aggressively advance when morale is high and enemy is close
+    const nearestEnemyDist = state.units
+      .filter((foe) => foe.side !== u.side && isActiveUnit(foe))
+      .reduce((best, foe) => Math.min(best, Math.hypot(foe.x - u.x, foe.z - u.z)), Infinity);
+    const pushTarget = u.morale > 65 && nearestEnemyDist < 40 ? 1.0 : u.morale > 45 ? 0.5 : 0;
+    u.unitPush = u.unitPush + (pushTarget - u.unitPush) * Math.min(1, dt * 0.8);
 
     // Ranged firing logic
     if (!u.order.holdFire && stats.firepower > 0 && u.ammo > 0 && u.reloadTimer <= 0 && u.transitionTimer <= 0.1) {
@@ -863,6 +905,8 @@ export function stepBattle(state: BattleState, rawDt: number, events: SimEvent[]
             u.casualtiesDealt += casualties;
             u.ammo = Math.max(0, u.ammo - 1);
             u.reloadTimer = stats.reloadTime * (0.94 + Math.random() * 0.14);
+            u.isReloading = true;
+            u.reloadProgress = 0;
             u.volleyAnim = 0.45;
             u.facing = u.formation === 'square' ? u.facing : Math.atan2(target.x - u.x, target.z - u.z);
 

@@ -2,8 +2,9 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   private out: AudioNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
-  private muted = false;
+  private muted = true;
   private stepParity = false;
+  private masterGain: GainNode | null = null;
 
   public isMuted(): boolean {
     return this.muted;
@@ -15,7 +16,25 @@ class SoundEngine {
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
+    if (this.masterGain) {
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.92, this.ctx!.currentTime, 0.03);
+    }
     return this.muted;
+  }
+
+  public getVolume(): number {
+    return this.masterGain ? this.masterGain.gain.value / 0.92 : 1;
+  }
+
+  public setVolume(v: number): void {
+    const clamped = Math.max(0, Math.min(1, v));
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(clamped * 0.92, this.ctx.currentTime, 0.03);
+      // Auto-unmute when user raises volume above zero
+      if (clamped > 0 && this.muted) {
+        this.muted = false;
+      }
+    }
   }
 
   public unlock(): void {
@@ -37,7 +56,8 @@ class SoundEngine {
       comp.attack.value = 0.004;
       comp.release.value = 0.14;
       const master = this.ctx.createGain();
-      master.gain.value = 0.92;
+      master.gain.value = this.muted ? 0 : 0.92;
+      this.masterGain = master;
       comp.connect(master).connect(this.ctx.destination);
       this.out = comp;
 
@@ -68,27 +88,88 @@ class SoundEngine {
     const dest = this.dest;
     if (!dest) return;
     const now = this.ctx.currentTime;
-    // Layered crackle simulating a rolling battalion musket volley
-    for (let i = 0; i < 4; i++) {
-      const t = now + i * 0.028 + Math.random() * 0.02;
-      const src = this.ctx.createBufferSource();
+    const ctx = this.ctx;
+
+    // 1. THUNDEROUS bass cannon-boom underlayer (chest punch)
+    const bassOsc = ctx.createOscillator();
+    bassOsc.type = 'sine';
+    bassOsc.frequency.setValueAtTime(95, now);
+    bassOsc.frequency.exponentialRampToValueAtTime(22, now + 0.38);
+    const bassG = ctx.createGain();
+    bassG.gain.setValueAtTime(0.38, now);
+    bassG.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    bassOsc.connect(bassG).connect(dest);
+    bassOsc.start(now);
+    bassOsc.stop(now + 0.5);
+
+    // 2. Rolling crackle — 8 staggered musket pops for authentic battalion ripple
+    for (let i = 0; i < 8; i++) {
+      const t = now + i * 0.018 + Math.random() * 0.015;
+      const src = ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
-      src.playbackRate.value = 0.92 + Math.random() * 0.18;
+      src.playbackRate.value = 0.85 + Math.random() * 0.3;
 
-      const filter = this.ctx.createBiquadFilter();
+      const filter = ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.frequency.value = 1150 + Math.random() * 650;
-      filter.Q.value = 1.1;
+      filter.frequency.value = 980 + Math.random() * 900;
+      filter.Q.value = 0.8 + Math.random() * 1.2;
 
-      const gain = this.ctx.createGain();
+      const gain = ctx.createGain();
+      const vol = 0.18 - i * 0.012;
       gain.gain.setValueAtTime(0.001, t);
-      gain.gain.exponentialRampToValueAtTime(0.14, t + 0.006);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16 + Math.random() * 0.08);
+      gain.gain.exponentialRampToValueAtTime(vol, t + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18 + Math.random() * 0.12);
 
       src.connect(filter).connect(gain).connect(dest);
       src.start(t);
-      src.stop(t + 0.28);
+      src.stop(t + 0.35);
     }
+
+    // 3. Supersonic snap — sharp transient that cuts through the mix
+    const snap = ctx.createBufferSource();
+    snap.buffer = this.noiseBuffer;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 3200;
+    const snapG = ctx.createGain();
+    snapG.gain.setValueAtTime(0.001, now);
+    snapG.gain.exponentialRampToValueAtTime(0.22, now + 0.003);
+    snapG.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    snap.connect(hp).connect(snapG).connect(dest);
+    snap.start(now);
+    snap.stop(now + 0.08);
+
+    // 4. Outdoor reverb tail — distant rolling echo
+    const tail = ctx.createBufferSource();
+    tail.buffer = this.noiseBuffer;
+    tail.playbackRate.value = 0.45;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(650, now + 0.1);
+    lp.frequency.exponentialRampToValueAtTime(180, now + 0.9);
+    const tailG = ctx.createGain();
+    tailG.gain.setValueAtTime(0.001, now + 0.08);
+    tailG.gain.linearRampToValueAtTime(0.14, now + 0.18);
+    tailG.gain.exponentialRampToValueAtTime(0.001, now + 1.1);
+    tail.connect(lp).connect(tailG).connect(dest);
+    tail.start(now + 0.06);
+    tail.stop(now + 1.2);
+
+    // 5. Mid-frequency powder roar body
+    const roar = ctx.createBufferSource();
+    roar.buffer = this.noiseBuffer;
+    const bpRoar = ctx.createBiquadFilter();
+    bpRoar.type = 'bandpass';
+    bpRoar.frequency.setValueAtTime(420, now);
+    bpRoar.frequency.exponentialRampToValueAtTime(140, now + 0.5);
+    bpRoar.Q.value = 1.8;
+    const roarG = ctx.createGain();
+    roarG.gain.setValueAtTime(0.001, now);
+    roarG.gain.exponentialRampToValueAtTime(0.2, now + 0.01);
+    roarG.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+    roar.connect(bpRoar).connect(roarG).connect(dest);
+    roar.start(now);
+    roar.stop(now + 0.6);
   }
 
   public playCannon(): void {
@@ -212,6 +293,90 @@ class SoundEngine {
     osc.connect(g).connect(dest);
     osc.start(now);
     osc.stop(now + 0.055);
+  }
+
+  /**
+   * Spaceship-style reload: capacitor whine charge-up + energy hum + power lock-in click.
+   * Sounds like a laser battery cycling its power cells between shots.
+   */
+  public playReload(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const dest = this.dest;
+    if (!dest) return;
+    const now = this.ctx.currentTime;
+    const ctx = this.ctx;
+
+    // 1. Rising capacitor whine — the classic sci-fi power-up sweep
+    const whine = ctx.createOscillator();
+    whine.type = 'sawtooth';
+    whine.frequency.setValueAtTime(180 + Math.random() * 40, now);
+    whine.frequency.exponentialRampToValueAtTime(2400 + Math.random() * 600, now + 0.65);
+    const whineFilter = ctx.createBiquadFilter();
+    whineFilter.type = 'bandpass';
+    whineFilter.frequency.setValueAtTime(600, now);
+    whineFilter.frequency.exponentialRampToValueAtTime(3800, now + 0.65);
+    whineFilter.Q.value = 4.5;
+    const whineG = ctx.createGain();
+    whineG.gain.setValueAtTime(0.001, now);
+    whineG.gain.linearRampToValueAtTime(0.065, now + 0.12);
+    whineG.gain.linearRampToValueAtTime(0.09, now + 0.5);
+    whineG.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+    whine.connect(whineFilter).connect(whineG).connect(dest);
+    whine.start(now);
+    whine.stop(now + 0.78);
+
+    // 2. Energy hum undertone — deep resonant drone building tension
+    const hum = ctx.createOscillator();
+    hum.type = 'sine';
+    hum.frequency.setValueAtTime(62, now);
+    hum.frequency.linearRampToValueAtTime(110, now + 0.55);
+    const humG = ctx.createGain();
+    humG.gain.setValueAtTime(0.001, now);
+    humG.gain.linearRampToValueAtTime(0.1, now + 0.2);
+    humG.gain.linearRampToValueAtTime(0.14, now + 0.55);
+    humG.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+    hum.connect(humG).connect(dest);
+    hum.start(now);
+    hum.stop(now + 0.78);
+
+    // 3. High-frequency shimmer — plasma containment field effect
+    const shimmer = ctx.createOscillator();
+    shimmer.type = 'triangle';
+    shimmer.frequency.setValueAtTime(3200, now + 0.08);
+    shimmer.frequency.exponentialRampToValueAtTime(5800, now + 0.58);
+    const shimG = ctx.createGain();
+    shimG.gain.setValueAtTime(0.001, now + 0.08);
+    shimG.gain.linearRampToValueAtTime(0.028, now + 0.28);
+    shimG.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+    shimmer.connect(shimG).connect(dest);
+    shimmer.start(now + 0.08);
+    shimmer.stop(now + 0.74);
+
+    // 4. Power lock-in click at the end — satisfying "ready" thunk
+    const lockT = now + 0.62;
+    const lock = ctx.createOscillator();
+    lock.type = 'square';
+    lock.frequency.setValueAtTime(1200, lockT);
+    lock.frequency.exponentialRampToValueAtTime(320, lockT + 0.04);
+    const lockG = ctx.createGain();
+    lockG.gain.setValueAtTime(0.12, lockT);
+    lockG.gain.exponentialRampToValueAtTime(0.001, lockT + 0.06);
+    lock.connect(lockG).connect(dest);
+    lock.start(lockT);
+    lock.stop(lockT + 0.08);
+
+    // 5. Metallic resonance ping — energy cell seating into battery
+    const pingT = now + 0.64;
+    const ping = ctx.createOscillator();
+    ping.type = 'sine';
+    ping.frequency.setValueAtTime(1840, pingT);
+    ping.frequency.exponentialRampToValueAtTime(920, pingT + 0.18);
+    const pingG = ctx.createGain();
+    pingG.gain.setValueAtTime(0.08, pingT);
+    pingG.gain.exponentialRampToValueAtTime(0.001, pingT + 0.22);
+    ping.connect(pingG).connect(dest);
+    ping.start(pingT);
+    ping.stop(pingT + 0.25);
   }
 
   /**

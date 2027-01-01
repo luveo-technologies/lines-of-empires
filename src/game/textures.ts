@@ -288,6 +288,202 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   return new THREE.CanvasTexture(c);
 }
 
+export function createUniformTexture(coatColor: number, enableTextures: boolean): THREE.CanvasTexture {
+  const size = enableTextures ? 256 : 128;
+  const [c, ctx] = makeCanvas(size, size);
+
+  // Base coat color
+  const r = (coatColor >> 16) & 0xFF;
+  const g = (coatColor >> 8) & 0xFF;
+  const b = coatColor & 0xFF;
+  ctx.fillStyle = `rgb(${r},${g},${b})`;
+  ctx.fillRect(0, 0, size, size);
+
+  if (enableTextures) {
+    // Fabric weave texture
+    for (let y = 0; y < size; y += 2) {
+      for (let x = 0; x < size; x += 2) {
+        const noise = Math.random() * 20 - 10;
+        ctx.fillStyle = `rgba(${Math.max(0, r + noise)},${Math.max(0, g + noise)},${Math.max(0, b + noise)},0.3)`;
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+
+    // Subtle vertical weave lines
+    for (let x = 0; x < size; x += 4) {
+      ctx.strokeStyle = `rgba(0,0,0,0.05)`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, size);
+      ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createTrousersTexture(trouserColor: number, enableTextures: boolean): THREE.CanvasTexture {
+  const size = enableTextures ? 128 : 64;
+  const [c, ctx] = makeCanvas(size, size);
+
+  const r = (trouserColor >> 16) & 0xFF;
+  const g = (trouserColor >> 8) & 0xFF;
+  const b = trouserColor & 0xFF;
+  ctx.fillStyle = `rgb(${r},${g},${b})`;
+  ctx.fillRect(0, 0, size, size);
+
+  if (enableTextures) {
+    // Wool texture noise
+    for (let i = 0; i < size * size * 0.1; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      const noise = Math.random() * 15 - 7;
+      ctx.fillStyle = `rgba(${Math.max(0, r + noise)},${Math.max(0, g + noise)},${Math.max(0, b + noise)},0.4)`;
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createLeatherTexture(enableTextures: boolean): THREE.CanvasTexture {
+  const size = enableTextures ? 128 : 64;
+  const [c, ctx] = makeCanvas(size, size);
+
+  ctx.fillStyle = '#4a3628';
+  ctx.fillRect(0, 0, size, size);
+
+  if (enableTextures) {
+    // Leather grain texture
+    for (let i = 0; i < size * size * 0.15; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      const shade = Math.random() * 30;
+      ctx.fillStyle = `rgba(${60 + shade},${40 + shade},${30 + shade},0.5)`;
+      ctx.fillRect(x, y, 2, 2);
+    }
+
+    // Subtle creases
+    for (let i = 0; i < 8; i++) {
+      const y = Math.random() * size;
+      ctx.strokeStyle = 'rgba(0,0,0,0.1)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(size, y + (Math.random() - 0.5) * 10);
+      ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createMetalTexture(metalType: 'steel' | 'brass' | 'bronze', enableTextures: boolean): THREE.CanvasTexture {
+  const size = enableTextures ? 128 : 64;
+  const [c, ctx] = makeCanvas(size, size);
+
+  let baseColor: string;
+  if (metalType === 'steel') {
+    baseColor = '#b8bcc4';
+  } else if (metalType === 'brass') {
+    baseColor = '#d4aa4b';
+  } else {
+    baseColor = '#b08b46';
+  }
+
+  ctx.fillStyle = baseColor;
+  ctx.fillRect(0, 0, size, size);
+
+  if (enableTextures) {
+    // Brushed metal texture
+    for (let i = 0; i < size * size * 0.2; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      ctx.fillStyle = `rgba(255,255,255,${Math.random() * 0.1})`;
+      ctx.fillRect(x, y, 1, 1);
+    }
+
+    // Horizontal brush marks
+    for (let y = 0; y < size; y += 2) {
+      if (Math.random() > 0.7) {
+        ctx.strokeStyle = `rgba(0,0,0,${Math.random() * 0.05})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(size, y);
+        ctx.stroke();
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createWoodTexture(enableTextures: boolean): THREE.CanvasTexture {
+  const size = enableTextures ? 256 : 128;
+  const [c, ctx] = makeCanvas(size, size);
+
+  ctx.fillStyle = '#5c4228';
+  ctx.fillRect(0, 0, size, size);
+
+  if (enableTextures) {
+    // Wood grain
+    for (let y = 0; y < size; y += 3) {
+      const shade = Math.sin(y * 0.1) * 10 + Math.random() * 5;
+      ctx.fillStyle = `rgba(${92 + shade},${66 + shade * 0.7},${40 + shade * 0.5},0.6)`;
+      ctx.fillRect(0, y, size, 2);
+    }
+
+    // Knots and imperfections
+    for (let i = 0; i < 3; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      const grad = ctx.createRadialGradient(x, y, 0, x, y, 8);
+      grad.addColorStop(0, 'rgba(40,30,20,0.4)');
+      grad.addColorStop(1, 'rgba(40,30,20,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(x, y, 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createSkinTexture(enableTextures: boolean): THREE.CanvasTexture {
+  const size = enableTextures ? 64 : 32;
+  const [c, ctx] = makeCanvas(size, size);
+
+  ctx.fillStyle = '#dcb08e';
+  ctx.fillRect(0, 0, size, size);
+
+  if (enableTextures) {
+    // Subtle skin pores
+    for (let i = 0; i < size * size * 0.05; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      ctx.fillStyle = `rgba(200,160,130,${Math.random() * 0.3})`;
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function createCampaignMapTexture(theater: TheaterId, maxAnisotropy: number): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(512, 512);
   if (theater === 'egypt') {

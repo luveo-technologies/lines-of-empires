@@ -2,6 +2,60 @@ export type FactionId = 'france' | 'britain' | 'austria' | 'prussia' | 'ottoman'
 
 export type UnitType = 'line' | 'guard' | 'skirmisher' | 'cavalry' | 'artillery' | 'general';
 
+export type QualityLevel = 'potato' | 'low' | 'medium' | 'epic';
+
+export const QUALITY_PRESETS: Record<QualityLevel, {
+  name: string;
+  infantrySegments: number;
+  sphereSegments: number;
+  cylinderSegments: number;
+  enableTextures: boolean;
+  enableNormalMaps: boolean;
+  shadowMapSize: number;
+  description: string;
+}> = {
+  potato: {
+    name: 'Potato',
+    infantrySegments: 4,
+    sphereSegments: 6,
+    cylinderSegments: 6,
+    enableTextures: false,
+    enableNormalMaps: false,
+    shadowMapSize: 512,
+    description: 'For potatoes',
+  },
+  low: {
+    name: 'Low',
+    infantrySegments: 6,
+    sphereSegments: 8,
+    cylinderSegments: 8,
+    enableTextures: false,
+    enableNormalMaps: false,
+    shadowMapSize: 1024,
+    description: 'Basic but playable',
+  },
+  medium: {
+    name: 'Medium',
+    infantrySegments: 8,
+    sphereSegments: 12,
+    cylinderSegments: 12,
+    enableTextures: true,
+    enableNormalMaps: true,
+    shadowMapSize: 1024,
+    description: 'Balanced detail',
+  },
+  epic: {
+    name: 'Epic',
+    infantrySegments: 12,
+    sphereSegments: 16,
+    cylinderSegments: 16,
+    enableTextures: true,
+    enableNormalMaps: true,
+    shadowMapSize: 2048,
+    description: 'Maximum glory!',
+  },
+};
+
 export type FormationType = 'line' | 'column' | 'square' | 'skirmish';
 
 export type UnitStatus = 'steady' | 'shaken' | 'wavering' | 'routing' | 'broken';
@@ -112,15 +166,15 @@ export const UNIT_STATS: Record<UnitType, UnitStats> = {
     shortLabel: 'Line',
     role: 'Volley fire & square defense',
     maxStrength: 120,
-    speed: 4.8,
+    speed: 8.5,
     turnSpeed: 1.45,
-    range: 34,
+    range: 68,
     minRange: 0,
     firepower: 1.0,
     melee: 1.0,
     defense: 1.0,
     moraleBase: 76,
-    reloadTime: 3.8,
+    reloadTime: 12,
     ammo: 28,
     cost: 120,
     visualCount: 24,
@@ -132,15 +186,15 @@ export const UNIT_STATS: Record<UnitType, UnitStats> = {
     shortLabel: 'Guard',
     role: 'Elite shock & steadfast morale',
     maxStrength: 100,
-    speed: 5.0,
+    speed: 9.0,
     turnSpeed: 1.6,
-    range: 36,
+    range: 72,
     minRange: 0,
     firepower: 1.28,
     melee: 1.38,
     defense: 1.22,
     moraleBase: 94,
-    reloadTime: 3.4,
+    reloadTime: 11,
     ammo: 30,
     cost: 220,
     visualCount: 24,
@@ -152,15 +206,15 @@ export const UNIT_STATS: Record<UnitType, UnitStats> = {
     shortLabel: 'Skirm',
     role: 'Long-range loose harassment',
     maxStrength: 80,
-    speed: 6.2,
+    speed: 11.0,
     turnSpeed: 2.2,
-    range: 43,
+    range: 86,
     minRange: 0,
     firepower: 0.85,
     melee: 0.65,
     defense: 0.85,
     moraleBase: 70,
-    reloadTime: 3.2,
+    reloadTime: 10,
     ammo: 34,
     cost: 110,
     visualCount: 18,
@@ -172,7 +226,7 @@ export const UNIT_STATS: Record<UnitType, UnitStats> = {
     shortLabel: 'Cav',
     role: 'Fast flank & shock charge',
     maxStrength: 60,
-    speed: 10.6,
+    speed: 19.0,
     turnSpeed: 2.1,
     range: 0,
     minRange: 0,
@@ -192,15 +246,15 @@ export const UNIT_STATS: Record<UnitType, UnitStats> = {
     shortLabel: 'Arty',
     role: 'Long-range shot & canister',
     maxStrength: 36,
-    speed: 2.3,
+    speed: 4.1,
     turnSpeed: 0.85,
-    range: 74,
-    minRange: 8,
+    range: 148,
+    minRange: 16,
     firepower: 2.4,
     melee: 0.3,
     defense: 0.45,
     moraleBase: 68,
-    reloadTime: 4.9,
+    reloadTime: 15,
     ammo: 24,
     cost: 210,
     visualCount: 3,
@@ -266,10 +320,18 @@ export interface BattleUnit {
   volleyAnim: number;
   casualtiesDealt: number;
   order: UnitOrder;
+  /** Per-soldier stagger offsets (0-1) so soldiers fire/reload at different times */
+  soldierOffsets: number[];
+  /** Reload progress 0..1 within current reload cycle for staggered visual */
+  reloadProgress: number;
+  /** Whether the unit is currently reloading */
+  isReloading: boolean;
+  /** Unit-level push factor: how aggressively the unit advances as a whole */
+  unitPush: number;
 }
 
 export interface SimEvent {
-  kind: 'volley' | 'cannon' | 'impact' | 'charge' | 'clash' | 'rout' | 'rally' | 'hit';
+  kind: 'volley' | 'cannon' | 'impact' | 'charge' | 'clash' | 'rout' | 'rally' | 'hit' | 'reload';
   x: number;
   y: number;
   z: number;

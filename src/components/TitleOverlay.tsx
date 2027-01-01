@@ -1,8 +1,11 @@
-import { TheaterId } from '../game/types';
+import { QualityLevel, TheaterId } from '../game/types';
+import { QualitySelector } from './QualitySelector';
 
 interface TitleOverlayProps {
   theater: TheaterId;
   hasSavedCampaign: boolean;
+  quality: QualityLevel;
+  onQualityChange: (quality: QualityLevel) => void;
   onSelectTheater: (theater: TheaterId) => void;
   onQuickBattle: () => void;
   onStartCampaign: () => void;
@@ -19,6 +22,8 @@ const THEATERS: Array<{ id: TheaterId; label: string; year: string }> = [
 export function TitleOverlay({
   theater,
   hasSavedCampaign,
+  quality,
+  onQualityChange,
   onSelectTheater,
   onQuickBattle,
   onStartCampaign,
@@ -77,6 +82,11 @@ export function TitleOverlay({
                 </button>
               );
             })}
+          </div>
+
+          {/* Quality selector */}
+          <div className="mt-4">
+            <QualitySelector currentQuality={quality} onQualityChange={onQualityChange} />
           </div>
 
           {/* Primary Menu Actions (<= 3 actions total) */}
